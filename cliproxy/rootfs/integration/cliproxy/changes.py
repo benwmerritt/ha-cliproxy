@@ -32,22 +32,22 @@ def account_changes(previous: Status, current: Status) -> list[Event]:
             events.append((EVENT_OUT_OF_USAGE, {**identity, "usage_back_at": account["usage_back_at"]}))
         if old["out_of_usage"] and not account["out_of_usage"]:
             events.append((EVENT_USAGE_RESTORED, identity))
-        events.extend(
-            (EVENT_USAGE_RESET, {**identity, **reset})
-            for reset in limit_resets(old, account, parse(current["fetched_at"]))
-        )
+        events.extend((EVENT_USAGE_RESET, {**identity, **reset}) for reset in limit_resets(old, account))
     return events
 
 
-def limit_resets(old: Status, new: Status, now: datetime) -> list[Status]:
+def limit_resets(old: Status, new: Status) -> list[Status]:
     before = {limit["key"]: limit for limit in old.get("limits", [])}
+    observed_at = parse(new["observed_at"]) if new.get("observed_at") else None
     resets = []
     for limit in new.get("limits", []):
         previous = before.get(limit["key"])
         if not previous or not previous.get("resets_at"):
             continue
         deadline = parse(previous["resets_at"])
-        rolled_over = deadline <= now
+        rolled_over = (
+            observed_at is not None and observed_at >= deadline and limit.get("resets_at") != previous["resets_at"]
+        )
         reset_early = (
             bool(limit.get("resets_at"))
             and parse(limit["resets_at"]) - deadline > RESET_JITTER

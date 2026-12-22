@@ -68,7 +68,7 @@ def open_session(url: str, connect_address: str | None) -> aiohttp.ClientSession
     return aiohttp.ClientSession(connector=aiohttp.TCPConnector(resolver=resolver))
 
 
-async def fetch_status(session: aiohttp.ClientSession, url: str, management_key: str, now: datetime) -> Status:
+async def fetch_usage(session: aiohttp.ClientSession, url: str, management_key: str) -> tuple[Status, Status]:
     headers = {"Authorization": f"Bearer {management_key}"}
     timeout = aiohttp.ClientTimeout(total=20)
     base = url.rstrip("/")
@@ -83,7 +83,17 @@ async def fetch_status(session: aiohttp.ClientSession, url: str, management_key:
         else:
             response.raise_for_status()
             history = await response.json()
-    return summarise(auth_files, history, now)
+    return auth_files, history
+
+
+def keep_last_readings(history: Status, kept: dict[str, Status]) -> tuple[Status, dict[str, Status]]:
+    accounts = dict(history.get("accounts") or {})
+    for account, reading in kept.items():
+        rows = accounts.get(account) or []
+        if not any("limits" in row and observed(row) >= observed(reading) for row in rows):
+            accounts[account] = [reading, *rows]
+    readings = latest_readings(accounts)
+    return {**history, "accounts": accounts}, {key: value for key, value in readings.items() if "limits" in value}
 
 
 def summarise(auth_files: dict[str, Any], history: dict[str, Any], now: datetime) -> Status:
@@ -109,13 +119,17 @@ def latest_readings(rows_by_account: dict[str, list[dict[str, Any]]]) -> dict[st
     readings: dict[str, dict[str, Any]] = {}
     for account, rows in rows_by_account.items():
         reading: dict[str, Any] = {}
-        for row in sorted(rows, key=lambda row: row.get("t") or ""):
+        for row in sorted(rows, key=observed):
             if "limits" in row:
                 reading.update({key: value for key, value in row.items() if key != "banked_resets"})
             if "banked_resets" in row:
                 reading["banked_resets"] = row["banked_resets"]
         readings[account] = reading
     return readings
+
+
+def observed(row: dict[str, Any]) -> str:
+    return row.get("t") or ""
 
 
 def account_status(file: dict[str, Any], reading: dict[str, Any], now: datetime) -> Status:
@@ -126,8 +140,9 @@ def account_status(file: dict[str, Any], reading: dict[str, Any], now: datetime)
     full = [limit for limit in limits if limit["account_wide"] and limit["active"] and limit["percent"] >= 100]
     exhausted = [] if has_credits else full
     out_of_usage = cooldown_until is not None or bool(exhausted)
-    upcoming = sorted((limit["resets_at"] for limit in limits if limit["resets_at"]), key=parse_time)
-    blocked_until = [cooldown_until, *(limit["resets_at"] for limit in exhausted)]
+    current = [limit for limit in limits if not limit["expired"]]
+    upcoming = sorted((limit["resets_at"] for limit in current if limit["resets_at"]), key=parse_time)
+    blocked_until = [cooldown_until, *(limit["resets_at"] for limit in exhausted if not limit["expired"])]
     back_at = max((deadline for deadline in blocked_until if deadline), key=parse_time, default=None)
     return {
         "id": file.get("auth_index") or account_key(file),
@@ -176,10 +191,11 @@ def limit_status(limit: dict[str, Any], reading: dict[str, Any], now: datetime) 
         "name": " ".join(part for part in (window, model, POOL_NAMES.get(pool)) if part),
         "model": model,
         "account_wide": not model and not pool,
-        "percent": 0.0 if expired else float(limit.get("percent") or 0),
-        "severity": None if expired else limit.get("severity"),
-        "resets_at": None if expired else resets_at,
-        "active": not expired and bool(limit.get("active")),
+        "percent": float(limit.get("percent") or 0),
+        "severity": limit.get("severity"),
+        "resets_at": resets_at,
+        "active": bool(limit.get("active")),
+        "expired": expired,
     }
 
 

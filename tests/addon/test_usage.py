@@ -171,25 +171,42 @@ def test_a_full_model_or_code_review_pool_leaves_the_account_usable():
     ]
 
 
-def test_a_full_window_that_has_already_reset_no_longer_counts():
-    history = codex_reading(
-        {"kind": "primary", "group": "window", "percent": 100, "resets_at": "2026-11-07T03:00:00Z", "active": True}
-    )
+def test_a_full_window_past_its_reset_keeps_the_account_out_until_a_newer_reading():
+    full = {
+        "kind": "primary",
+        "group": "window",
+        "percent": 100,
+        "severity": "critical",
+        "resets_at": "2026-11-07T03:00:00Z",
+        "active": True,
+    }
+    history = codex_reading(full)
 
     codex = summarise(CODEX_FILES, history, NOW)["accounts"][0]
 
-    assert codex["out_of_usage"] is False
+    assert codex["out_of_usage"] is True
     assert codex["usage_back_at"] is None
+    assert codex["next_reset"] is None
     assert codex["limits"][0] | {"key": None, "name": None} == {
         "key": None,
         "name": None,
         "model": None,
         "account_wide": True,
-        "percent": 0.0,
-        "severity": None,
-        "resets_at": None,
-        "active": False,
+        "percent": 100.0,
+        "severity": "critical",
+        "resets_at": "2026-11-07T03:00:00+00:00",
+        "active": True,
+        "expired": True,
     }
+
+    new_window = {**full, "percent": 4, "severity": "normal", "resets_at": "2026-12-07T03:00:00Z"}
+    history["accounts"]["codex/pro@example.com"].append({"t": "2026-11-07T03:59:00Z", "limits": [new_window]})
+
+    codex = summarise(CODEX_FILES, history, NOW)["accounts"][0]
+
+    assert codex["out_of_usage"] is False
+    assert codex["next_reset"] == "2026-12-07T03:00:00+00:00"
+    assert (codex["limits"][0]["percent"], codex["limits"][0]["expired"]) == (4.0, False)
 
 
 def test_a_timestamp_the_addon_cannot_read_is_left_blank():

@@ -104,14 +104,19 @@
     for (const limit of account.limits) {
       const block = el("div", "limit");
       const row = el("div", "row");
+      block.append(row);
+      card.append(block);
+      if (limit.expired) {
+        row.append(el("span", null, limit.name), el("span", "when", "waiting for new usage"));
+        continue;
+      }
       row.append(el("span", null, `${limit.name} · ${Math.round(limit.percent)}%`));
       if (limit.resets_at) row.append(el("span", "when", `resets ${relative(limit.resets_at)}`));
       const bar = el("div", "bar");
       const fill = el("span", account.using_credits && limit.percent >= 100 ? "credits" : level(limit.percent));
       fill.style.width = `${Math.min(100, Math.max(0, limit.percent))}%`;
       bar.append(fill);
-      block.append(row, bar);
-      card.append(block);
+      block.append(bar);
     }
     if (!account.limits.length) card.append(el("div", "empty", "No usage limits reported."));
     return card;

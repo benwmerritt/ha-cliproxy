@@ -1,4 +1,5 @@
 import copy
+from datetime import UTC, datetime
 
 import pytest
 from homeassistant import config_entries
@@ -29,8 +30,8 @@ def auto_enable_custom_integrations(enable_custom_integrations):
     yield
 
 
-def reading(files=AUTH_FILES, history=HISTORY):
-    return {**summarise(files, history, NOW), "proxy_url": "https://proxy.example"}
+def reading(files=AUTH_FILES, history=HISTORY, now=NOW):
+    return {**summarise(files, history, now), "proxy_url": "https://proxy.example"}
 
 
 def serve(aioclient_mock, status):
@@ -204,6 +205,40 @@ async def test_changes_fire_automation_events(hass, aioclient_mock):
         {"scope": "provider", "provider": "claude", "device_id": provider_device.id},
     ]
     assert hass.states.get("binary_sensor.claude_out_of_usage").state == "on"
+
+
+async def test_a_limit_past_its_reset_reads_unknown_and_fires_nothing_until_a_new_reading(hass, aioclient_mock):
+    entry = await set_up(hass, aioclient_mock, reading())
+    captured = [
+        async_capture_events(hass, event)
+        for event in ("cliproxy_out_of_usage", "cliproxy_usage_restored", "cliproxy_usage_reset")
+    ]
+
+    await refresh(hass, entry, aioclient_mock, reading(now=datetime(2026, 11, 8, 17, 1, tzinfo=UTC)))
+
+    usage = hass.states.get("sensor.claude_home_example_com_weekly_usage")
+    assert usage.state == "unknown"
+    assert usage.attributes["resets_at"] == "2026-11-08T17:00:00+00:00"
+    assert hass.states.get("binary_sensor.claude_home_example_com_out_of_usage").state == "on"
+    assert [event.event_type for events in captured for event in events] == []
+
+    history = copy.deepcopy(HISTORY)
+    home_rows = history["accounts"]["claude/home@example.com"]
+    new_week = {**home_rows[0]["limits"][0], "percent": 3, "severity": "normal", "resets_at": "2026-11-15T17:00:00Z"}
+    home_rows.append({**home_rows[0], "t": "2026-11-08T17:02:00Z", "limits": [new_week]})
+    for minute in (3, 4):
+        await refresh(
+            hass, entry, aioclient_mock, reading(history=history, now=datetime(2026, 11, 8, 17, minute, tzinfo=UTC))
+        )
+
+    usage = hass.states.get("sensor.claude_home_example_com_weekly_usage")
+    assert (usage.state, usage.attributes["resets_at"]) == ("3.0", "2026-11-15T17:00:00+00:00")
+    assert hass.states.get("binary_sensor.claude_home_example_com_out_of_usage").state == "off"
+    out, restored, resets = captured
+    assert (len(out), len(restored)) == (0, 1)
+    assert [(e.data["limit"], e.data["previous_percent"], e.data["percent"], e.data["resets_at"]) for e in resets] == [
+        ("weekly_all", 100.0, 3.0, "2026-11-15T17:00:00+00:00")
+    ]
 
 
 async def test_device_triggers_run_automations(hass, aioclient_mock):
