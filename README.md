@@ -33,7 +33,7 @@ Each provider (Claude, Codex, ...) and each account is a device. The account dev
 | `sensor.<account>_status` | account | CLIProxy's status for the account, with its message. Diagnostic. |
 | `sensor.<provider>_accounts_with_usage` | provider | How many of the provider's accounts have usage left. |
 
-The integration polls the add-on every minute, and the add-on reads CLIProxy at most every 20 seconds. Once a limit's reset time passes, its last reading stands until CLIProxy records a new one. The usage sensor reads unknown, the panel shows the limit as waiting for new usage, and an account that was out stays out. While CLIProxy's history has no reading for an account, the add-on keeps the last one it saw, until the add-on restarts. The panel shows a Codex account that has run through a limit but still has credits as **Using credits**.
+The integration polls the add-on every minute, and the add-on reads CLIProxy at most every 20 seconds. Once a limit's reset time passes, its last reading stands until CLIProxy records a new one. The usage sensor reads unknown, the panel shows the limit as waiting for new usage, and an account that was out stays out. While CLIProxy's history has no reading for an account, or only older ones, the add-on keeps the last one it saw, until the add-on restarts. The panel shows a Codex account that has run through a limit but still has credits as **Using credits**.
 
 ## Automations
 
@@ -43,7 +43,7 @@ The integration fires three events. Each carries `device_id`, `scope` (`account`
 | --- | --- | --- |
 | `cliproxy_out_of_usage` | An account, or a whole provider, runs out | `usage_back_at` for accounts |
 | `cliproxy_usage_restored` | An account or provider that was out has usage again | |
-| `cliproxy_usage_reset` | CLIProxy records an account's limit in a new window: the first reading after its reset time, or usage dropping because the window restarted early | `limit`, `limit_name`, `previous_percent`, `percent`, `resets_at` |
+| `cliproxy_usage_reset` | CLIProxy records an account's limit in a new window: the first reading taken after its reset time, even when Home Assistant only sees it later, or usage dropping because the window restarted early | `limit`, `limit_name`, `previous_percent`, `percent`, `resets_at` |
 
 The same three show up as device triggers in the automation editor: **Ran out of usage**, **Usage came back** and **Usage limit reset**. Provider devices offer the first two.
 

@@ -6,6 +6,7 @@
 - The reset event fires on the first reading of the new window, with that reading's percent, instead of when the reset time passes.
 - An account out on a full limit stays out until a new reading shows it has usage, so the usage-restored event no longer fires early.
 - An account keeps its last reading while CLIProxy's quota history has none for it, until the add-on restarts.
+- Restart Home Assistant straight after this update. Until it restarts, the previous integration fires a reset event every minute for each limit that is past its reset time.
 
 ## 0.1.3
 

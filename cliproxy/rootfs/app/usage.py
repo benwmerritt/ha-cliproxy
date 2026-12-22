@@ -90,7 +90,7 @@ def keep_last_readings(history: Status, kept: dict[str, Status]) -> tuple[Status
     accounts = dict(history.get("accounts") or {})
     for account, reading in kept.items():
         rows = accounts.get(account) or []
-        if not any("limits" in row for row in rows):
+        if not any("limits" in row and observed(row) >= observed(reading) for row in rows):
             accounts[account] = [reading, *rows]
     readings = latest_readings(accounts)
     return {**history, "accounts": accounts}, {key: value for key, value in readings.items() if "limits" in value}
@@ -119,13 +119,17 @@ def latest_readings(rows_by_account: dict[str, list[dict[str, Any]]]) -> dict[st
     readings: dict[str, dict[str, Any]] = {}
     for account, rows in rows_by_account.items():
         reading: dict[str, Any] = {}
-        for row in sorted(rows, key=lambda row: row.get("t") or ""):
+        for row in sorted(rows, key=observed):
             if "limits" in row:
                 reading.update({key: value for key, value in row.items() if key != "banked_resets"})
             if "banked_resets" in row:
                 reading["banked_resets"] = row["banked_resets"]
         readings[account] = reading
     return readings
+
+
+def observed(row: dict[str, Any]) -> str:
+    return row.get("t") or ""
 
 
 def account_status(file: dict[str, Any], reading: dict[str, Any], now: datetime) -> Status:
