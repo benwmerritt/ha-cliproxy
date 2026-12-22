@@ -59,7 +59,8 @@ class LimitUsage(AccountEntity, SensorEntity):
 
     @property
     def native_value(self) -> float | None:
-        return self.limit["percent"] if self.limit else None
+        limit = self.limit
+        return limit["percent"] if limit and not limit.get("expired") else None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:

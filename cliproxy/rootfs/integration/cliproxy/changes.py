@@ -44,10 +44,10 @@ def limit_resets(old: Status, new: Status, now: datetime) -> list[Status]:
     resets = []
     for limit in new.get("limits", []):
         previous = before.get(limit["key"])
-        if not previous or not previous.get("resets_at"):
+        if not previous or not previous.get("resets_at") or limit.get("expired"):
             continue
         deadline = parse(previous["resets_at"])
-        rolled_over = deadline <= now
+        rolled_over = deadline <= now and limit.get("resets_at") != previous["resets_at"]
         reset_early = (
             bool(limit.get("resets_at"))
             and parse(limit["resets_at"]) - deadline > RESET_JITTER

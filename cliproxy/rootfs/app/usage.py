@@ -126,8 +126,9 @@ def account_status(file: dict[str, Any], reading: dict[str, Any], now: datetime)
     full = [limit for limit in limits if limit["account_wide"] and limit["active"] and limit["percent"] >= 100]
     exhausted = [] if has_credits else full
     out_of_usage = cooldown_until is not None or bool(exhausted)
-    upcoming = sorted((limit["resets_at"] for limit in limits if limit["resets_at"]), key=parse_time)
-    blocked_until = [cooldown_until, *(limit["resets_at"] for limit in exhausted)]
+    current = [limit for limit in limits if not limit["expired"]]
+    upcoming = sorted((limit["resets_at"] for limit in current if limit["resets_at"]), key=parse_time)
+    blocked_until = [cooldown_until, *(limit["resets_at"] for limit in exhausted if not limit["expired"])]
     back_at = max((deadline for deadline in blocked_until if deadline), key=parse_time, default=None)
     return {
         "id": file.get("auth_index") or account_key(file),
@@ -176,10 +177,11 @@ def limit_status(limit: dict[str, Any], reading: dict[str, Any], now: datetime) 
         "name": " ".join(part for part in (window, model, POOL_NAMES.get(pool)) if part),
         "model": model,
         "account_wide": not model and not pool,
-        "percent": 0.0 if expired else float(limit.get("percent") or 0),
-        "severity": None if expired else limit.get("severity"),
-        "resets_at": None if expired else resets_at,
-        "active": not expired and bool(limit.get("active")),
+        "percent": float(limit.get("percent") or 0),
+        "severity": limit.get("severity"),
+        "resets_at": resets_at,
+        "active": bool(limit.get("active")),
+        "expired": expired,
     }
 
 
