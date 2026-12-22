@@ -97,20 +97,30 @@ async def test_a_proxy_without_quota_history_still_lists_its_accounts(aiohttp_se
         await client.close()
 
 
-async def test_an_account_keeps_its_last_reading_while_the_history_has_none(aiohttp_server, monkeypatch):
+async def test_an_account_keeps_its_last_reading_until_a_newer_one_arrives(aiohttp_server, monkeypatch):
     monkeypatch.setattr(server, "CACHE_SECONDS", -1)
     files = copy.deepcopy(AUTH_FILES)
     files["files"][1]["cooldowns"] = []
-    without_home = {"accounts": {k: v for k, v in HISTORY["accounts"].items() if k != "claude/home@example.com"}}
-    proxy = await fake_proxy(aiohttp_server, files=files, histories=[HISTORY, without_home])
+    others = {k: v for k, v in HISTORY["accounts"].items() if k != "claude/home@example.com"}
+    kept = HISTORY["accounts"]["claude/home@example.com"][0]
+
+    def home_at(observed_at, percent):
+        limit = {**kept["limits"][0], "percent": percent, "severity": "normal"}
+        return {"accounts": {**others, "claude/home@example.com": [{**kept, "t": observed_at, "limits": [limit]}]}}
+
+    histories = [HISTORY, {"accounts": others}, home_at("2026-11-07T03:10:00Z", 95), home_at("2026-11-07T03:20:00Z", 5)]
+    proxy = await fake_proxy(aiohttp_server, files=files, histories=histories)
     client = await addon_client(str(proxy.make_url("")))
     try:
-        for _ in range(2):
+        polls = []
+        for _ in histories:
             response = await client.get("/api/status", headers={"Authorization": "Bearer addon-token"})
             home = by_name(await response.json())["claude/home@example.com"]
-            assert [(limit["key"], limit["percent"]) for limit in home["limits"]] == [("weekly_all", 100.0)]
-            assert home["out_of_usage"] is True
-            assert home["usage_back_at"] == "2026-11-08T17:00:00+00:00"
+            polls.append(
+                (home["limits"][0]["percent"], home["out_of_usage"], home["usage_back_at"], home["observed_at"])
+            )
+        full = (100.0, True, "2026-11-08T17:00:00+00:00", "2026-11-07T03:13:35+00:00")
+        assert polls == [full, full, full, (5.0, False, None, "2026-11-07T03:20:00+00:00")]
     finally:
         await client.close()
 
