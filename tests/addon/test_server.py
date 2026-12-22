@@ -1,20 +1,35 @@
 import asyncio
+import copy
+from datetime import datetime
 
+import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
 import server
-from sample import AUTH_FILES, HISTORY
+from sample import AUTH_FILES, HISTORY, NOW
 
 
-async def fake_proxy(aiohttp_server, key="mgmt-key", with_history=True):
+@pytest.fixture(autouse=True)
+def clock_at_sample_time(monkeypatch):
+    class SampleTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return NOW
+
+    monkeypatch.setattr(server, "datetime", SampleTime)
+
+
+async def fake_proxy(aiohttp_server, key="mgmt-key", with_history=True, files=AUTH_FILES, histories=None):
+    histories = iter(histories or [])
+
     async def auth_files(request):
         if request.headers.get("Authorization") != f"Bearer {key}":
             return web.json_response({"error": "bad key"}, status=401)
-        return web.json_response(AUTH_FILES)
+        return web.json_response(files)
 
     async def history(request):
-        return web.json_response(HISTORY)
+        return web.json_response(next(histories, HISTORY))
 
     app = web.Application()
     app.router.add_get("/v0/management/auth-files", auth_files)
@@ -78,6 +93,24 @@ async def test_a_proxy_without_quota_history_still_lists_its_accounts(aiohttp_se
             ("codex/pro@example.com", []),
         ]
         assert by_name(body)["claude/home@example.com"]["out_of_usage"] is True
+    finally:
+        await client.close()
+
+
+async def test_an_account_keeps_its_last_reading_while_the_history_has_none(aiohttp_server, monkeypatch):
+    monkeypatch.setattr(server, "CACHE_SECONDS", -1)
+    files = copy.deepcopy(AUTH_FILES)
+    files["files"][1]["cooldowns"] = []
+    without_home = {"accounts": {k: v for k, v in HISTORY["accounts"].items() if k != "claude/home@example.com"}}
+    proxy = await fake_proxy(aiohttp_server, files=files, histories=[HISTORY, without_home])
+    client = await addon_client(str(proxy.make_url("")))
+    try:
+        for _ in range(2):
+            response = await client.get("/api/status", headers={"Authorization": "Bearer addon-token"})
+            home = by_name(await response.json())["claude/home@example.com"]
+            assert [(limit["key"], limit["percent"]) for limit in home["limits"]] == [("weekly_all", 100.0)]
+            assert home["out_of_usage"] is True
+            assert home["usage_back_at"] == "2026-11-08T17:00:00+00:00"
     finally:
         await client.close()
 
