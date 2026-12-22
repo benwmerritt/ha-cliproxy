@@ -5,6 +5,7 @@
 - A limit whose reset time has passed keeps its last reading until CLIProxy records a new one. Its usage sensor reads unknown and the panel shows it as waiting for new usage.
 - The reset event fires on the first reading of the new window, with that reading's percent, instead of when the reset time passes.
 - An account out on a full limit stays out until a new reading shows it has usage, so the usage-restored event no longer fires early.
+- An account keeps its last reading while CLIProxy's quota history has none for it, until the add-on restarts.
 
 ## 0.1.3
 

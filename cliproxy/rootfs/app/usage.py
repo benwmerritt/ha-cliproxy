@@ -68,7 +68,7 @@ def open_session(url: str, connect_address: str | None) -> aiohttp.ClientSession
     return aiohttp.ClientSession(connector=aiohttp.TCPConnector(resolver=resolver))
 
 
-async def fetch_status(session: aiohttp.ClientSession, url: str, management_key: str, now: datetime) -> Status:
+async def fetch_usage(session: aiohttp.ClientSession, url: str, management_key: str) -> tuple[Status, Status]:
     headers = {"Authorization": f"Bearer {management_key}"}
     timeout = aiohttp.ClientTimeout(total=20)
     base = url.rstrip("/")
@@ -83,7 +83,17 @@ async def fetch_status(session: aiohttp.ClientSession, url: str, management_key:
         else:
             response.raise_for_status()
             history = await response.json()
-    return summarise(auth_files, history, now)
+    return auth_files, history
+
+
+def keep_last_readings(history: Status, kept: dict[str, Status]) -> tuple[Status, dict[str, Status]]:
+    accounts = dict(history.get("accounts") or {})
+    for account, reading in kept.items():
+        rows = accounts.get(account) or []
+        if not any("limits" in row for row in rows):
+            accounts[account] = [reading, *rows]
+    readings = latest_readings(accounts)
+    return {**history, "accounts": accounts}, {key: value for key, value in readings.items() if "limits" in value}
 
 
 def summarise(auth_files: dict[str, Any], history: dict[str, Any], now: datetime) -> Status:

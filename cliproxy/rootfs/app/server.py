@@ -16,7 +16,7 @@ from pathlib import Path
 import aiohttp
 from aiohttp import web
 
-from usage import fetch_status, open_session
+from usage import fetch_usage, keep_last_readings, open_session, summarise
 
 PORT = 8099
 INGRESS_PEER = "172.30.32.2"
@@ -47,11 +47,14 @@ class StatusCache:
         self.lock = asyncio.Lock()
         self.value: dict | None = None
         self.fetched = 0.0
+        self.readings: dict[str, dict] = {}
 
     async def get(self) -> dict:
         async with self.lock:
             if self.value is None or time.monotonic() - self.fetched > CACHE_SECONDS:
-                status = await fetch_status(self.session, self.url, self.management_key, datetime.now(UTC))
+                auth_files, history = await fetch_usage(self.session, self.url, self.management_key)
+                history, self.readings = keep_last_readings(history, self.readings)
+                status = summarise(auth_files, history, datetime.now(UTC))
                 self.value = {**status, "proxy_url": self.url}
                 self.fetched = time.monotonic()
             return self.value

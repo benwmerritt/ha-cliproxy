@@ -33,7 +33,7 @@ Each provider (Claude, Codex, ...) and each account is a device. The account dev
 | `sensor.<account>_status` | account | CLIProxy's status for the account, with its message. Diagnostic. |
 | `sensor.<provider>_accounts_with_usage` | provider | How many of the provider's accounts have usage left. |
 
-The integration polls the add-on every minute, and the add-on reads CLIProxy at most every 20 seconds. Once a limit's reset time passes, the integration keeps its last reading and waits for CLIProxy to record a new one. The usage sensor reads unknown, the panel shows the limit as waiting for new usage, and an account that was out stays out. The panel shows a Codex account that has run through a limit but still has credits as **Using credits**.
+The integration polls the add-on every minute, and the add-on reads CLIProxy at most every 20 seconds. Once a limit's reset time passes, its last reading stands until CLIProxy records a new one. The usage sensor reads unknown, the panel shows the limit as waiting for new usage, and an account that was out stays out. While CLIProxy's history has no reading for an account, the add-on keeps the last one it saw, until the add-on restarts. The panel shows a Codex account that has run through a limit but still has credits as **Using credits**.
 
 ## Automations
 
